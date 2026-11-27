@@ -1,4 +1,5 @@
-export const U1_HOST = process.env.U1_HOST ?? "192.168.1.82";
+export const U1_HOST = process.env.U1_HOST ?? "";
+if (!U1_HOST) throw new Error("Set U1_HOST to your U1's IP or hostname, e.g. U1_HOST=192.168.1.50");
 const BASE = `http://${U1_HOST}`;
 
 async function req(method: string, path: string, body?: BodyInit): Promise<any> {

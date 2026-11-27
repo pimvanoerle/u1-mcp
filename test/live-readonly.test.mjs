@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const live = process.env.U1_LIVE === "1";
-const m = await import("../build/moonraker.js");
+const m = live ? await import("../build/moonraker.js") : null;
 
 test("status", { skip: !live }, async () => {
   const s = await m.status();
