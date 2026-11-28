@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const U1_HOST = process.env.U1_HOST ?? "";
 if (!U1_HOST) throw new Error("Set U1_HOST to your U1's IP or hostname, e.g. U1_HOST=192.168.1.50");
@@ -97,11 +98,74 @@ export async function upload(filename: string, data: Uint8Array): Promise<any> {
   return req("POST", "/server/files/upload", { filename, data });
 }
 
+const PY_POKE = fileURLToPath(new URL("../scripts/poke_camera.py", import.meta.url));
+
+/** Ask the U1 to start refreshing camera/monitor.jpg (JSON-RPC camera.start_monitor over the websocket). */
+function pokeViaNode(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://${U1_HOST}/websocket`);
+    const timer = setTimeout(() => { ws.close(); reject(new Error("camera poke timed out")); }, 4000);
+    ws.onopen = () =>
+      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "camera.start_monitor", params: { domain: "lan", interval: 0 }, id: 1 }));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data));
+      if (m.id !== 1) return; // notify_* broadcasts
+      clearTimeout(timer);
+      ws.close();
+      m.error ? reject(new Error(`camera.start_monitor: ${m.error.message}`)) : resolve();
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error("websocket error")); };
+  });
+}
+
+function pokeViaPython(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/python3", ["-I", PY_POKE, U1_HOST], { timeout: 10000 }, (err, _out, stderr) =>
+      err ? reject(new Error(`camera poke (python): ${String(stderr).trim() || err.message}`)) : resolve(),
+    );
+  });
+}
+
+async function pokeCamera(): Promise<void> {
+  if (TRANSPORT === "curl") return pokeViaPython();
+  if (TRANSPORT === "fetch") return pokeViaNode();
+  try {
+    await pokeViaNode();
+  } catch {
+    await pokeViaPython();
+  }
+}
+
+async function monitorModified(): Promise<number> {
+  const files = (await get("/server/files/list?root=camera")).result;
+  return files.find((f: any) => f.path === "monitor.jpg")?.modified ?? 0;
+}
+
 export async function cameraSnapshot(): Promise<{ bytes: Buffer; ageSeconds: number }> {
-  const meta = (await get("/server/files/list?root=camera")).result.find(
-    (f: any) => f.path === "monitor.jpg",
-  );
-  const { status: code, body } = await raw("GET", "/server/files/camera/monitor.jpg");
-  if (code !== 200) throw new Error(`camera HTTP ${code}`);
-  return { bytes: body, ageSeconds: meta ? Math.round(Date.now() / 1000 - meta.modified) : -1 };
+  const before = await monitorModified();
+  let pokeError: string | undefined;
+  try {
+    await pokeCamera();
+  } catch (e: any) {
+    pokeError = e.message; // still return the last frame; its age tells the story
+  }
+  // Wait for a new frame to be written (the file is rewritten in place).
+  let modified = before;
+  if (!pokeError) {
+    for (const deadline = Date.now() + 6000; modified === before && Date.now() < deadline; ) {
+      await new Promise((r) => setTimeout(r, 250));
+      modified = await monitorModified();
+    }
+  }
+  // A read can catch half a JPEG while it is being rewritten, so check the markers and retry.
+  let bytes: Buffer = Buffer.alloc(0);
+  for (let i = 0; i < 4; i++) {
+    const { status: code, body } = await raw("GET", "/server/files/camera/monitor.jpg");
+    if (code !== 200) throw new Error(`camera HTTP ${code}`);
+    bytes = body;
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9) break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (pokeError) console.error(`u1_camera: ${pokeError}; returning the last stored frame`);
+  return { bytes, ageSeconds: modified ? Math.round(Date.now() / 1000 - modified) : -1 };
 }

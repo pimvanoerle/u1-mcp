@@ -43,6 +43,8 @@ Claude Code: `claude mcp add u1 -e U1_HOST=192.168.1.50 -- node /path/to/u1-mcp/
 
 The Moonraker API on the U1 needs no auth on the LAN, so keep it off the internet. On macOS the process needs Local Network permission. In background sessions (launchd, no terminal app) Node's `fetch` can be blocked while `curl` still works, so on a network-level failure the server retries through `curl`. Force it with `U1_TRANSPORT=curl`, or turn the fallback off with `U1_TRANSPORT=fetch`.
 
+`u1_camera` wakes the camera first: the U1 only rewrites `camera/monitor.jpg` while a client sends the JSON-RPC call `camera.start_monitor` over the Moonraker websocket. The server sends it with Node's `WebSocket`, falling back to `scripts/poke_camera.py` (stdlib Python, `/usr/bin/python3`) when Node is blocked, then waits for a new frame. If the wake-up fails it returns the last stored frame and `age_seconds` shows how old it is.
+
 ## Tests
 
 ```bash

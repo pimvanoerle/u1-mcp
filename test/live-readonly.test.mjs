@@ -12,7 +12,8 @@ test("status", { skip: !live }, async () => {
 });
 
 test("camera snapshot is a jpeg", { skip: !live }, async () => {
-  const { bytes } = await m.cameraSnapshot();
+  const { bytes, ageSeconds } = await m.cameraSnapshot();
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xd8);
+  assert.ok(ageSeconds >= 0 && ageSeconds < 30, `frame is stale: ${ageSeconds}s old`);
 });

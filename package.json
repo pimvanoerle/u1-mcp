@@ -4,7 +4,7 @@
   "description": "MCP server for the Snapmaker U1 (Klipper/Moonraker): read status, camera, upload G-code, pause/cancel. Starting a print needs a human approval given out-of-band, not a flag the model can pass.",
   "type": "module",
   "bin": { "u1-mcp": "build/index.js", "u1-approve": "build/approve.js" },
-  "files": ["build", "README.md", "LICENSE"],
+  "files": ["build", "scripts", "README.md", "LICENSE"],
   "scripts": {
     "build": "tsc && chmod +x build/index.js build/approve.js",
     "prepare": "npm run build",

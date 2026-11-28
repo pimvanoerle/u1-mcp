@@ -34,7 +34,7 @@ server.tool("u1_list_files", "List G-code files stored on the U1.", {}, async ()
 
 server.tool(
   "u1_camera",
-  "Latest camera frame. The U1 only refreshes it while a viewer is attached, so check age_seconds.",
+  "Fresh camera frame: wakes the U1 camera (camera.start_monitor) and waits for a new image. If the wake-up fails the last stored frame is returned, so check age_seconds.",
   {},
   async () => {
     const { bytes, ageSeconds } = await m.cameraSnapshot();
