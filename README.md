@@ -24,13 +24,20 @@ Deliberately absent: heater control, raw G-code, config or firmware changes.
 
 ## The start gate
 
-1. Agent calls `u1_request_start` and gets a code.
-2. A human runs `u1-approve <code>` in a terminal and types `yes`.
-3. Agent calls `u1_start` with the code. The code is single use, valid 10 minutes, and bound to that one file. The printer must be idle.
+One-time setup, by you: `u1-approve --setup` asks for a passphrase (12+ characters) and creates an Ed25519 key pair in `~/.u1-mcp` (override with `U1_KEY_DIR`). The private half is encrypted with your passphrase (scrypt + AES-256-GCM). Until this is done, `u1_start` refuses everything.
+
+1. Agent calls `u1_request_start`. The server records the file's SHA-256 and size and returns a code.
+2. A human runs `u1-approve <code>` in a real terminal, types `yes`, then the passphrase. The CLI refuses to run if stdin or stdout is not a TTY, so it cannot be piped or scripted.
+3. Agent calls `u1_start` with the code. The server re-hashes the file on the printer and checks the signature, the filename and the hash. The code is single use and valid 10 minutes. The printer must be idle.
 
 Approvals live in `~/.u1-mcp/approvals` (override with `U1_APPROVAL_DIR`).
 
-**Limit:** if your agent can also run shell commands, it could run `u1-approve` itself. Add a deny rule for it in your agent's permissions.
+What this stops:
+- **Swapping the file** after approval (upload a different file under the approved name): the hash no longer matches.
+- **Forging the approval** by editing the JSON: the approval is a signature, and only the passphrase unlocks the key that makes one.
+- **Piping `yes` into `u1-approve`**: no TTY, no approval, and no passphrase either.
+
+**Limits:** an agent that runs as your OS user can still read and write your files, including `approver.pub` and the MCP config. It could swap in its own public key, or register a differently configured server. Keep shell access for the agent tight: add deny rules for `u1-approve` and for writes under `~/.u1-mcp`, and treat the MCP config as part of the gate. The hash is checked just before the start call, so a file swap in that last few milliseconds is not covered. This is a guard against a manipulated agent, not against someone with full control of your account.
 
 ## Setup
 

@@ -74,8 +74,9 @@ server.tool(
   async ({ filename, note }) => {
     const files = await m.listGcodes();
     if (!files.some((f: any) => f.path === filename)) throw new Error(`${filename} is not on the U1`);
-    const r = createRequest(filename, note);
-    return text(`Request ${r.code} created for ${filename}. Tell Pim to run: u1-approve ${r.code}. Then call u1_start with this code.`);
+    const fp = await m.gcodeFingerprint(filename);
+    const r = createRequest(filename, note, fp.sha256, fp.size);
+    return text(`Request ${r.code} created for ${filename} (${fp.size} bytes). Tell Pim to run: u1-approve ${r.code}. Then call u1_start with this code. The approval is for this exact file content: if the file changes, request again.`);
   },
 );
 
@@ -87,7 +88,8 @@ server.tool(
     const s = await m.status();
     if (!["standby", "complete", "cancelled", "error"].includes(s.print_stats.state))
       throw new Error(`printer is ${s.print_stats.state}, not idle`);
-    const c = consume(code, filename);
+    const fp = await m.gcodeFingerprint(filename);
+    const c = consume(code, filename, fp.sha256, fp.size);
     if (!c.ok) throw new Error(c.reason);
     return json(await m.post(`/printer/print/start?filename=${encodeURIComponent(filename)}`));
   },

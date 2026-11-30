@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,6 +93,14 @@ export async function status(): Promise<any> {
 
 export async function listGcodes(): Promise<any> {
   return (await get("/server/files/list?root=gcodes")).result;
+}
+
+/** SHA-256 and size of a stored G-code file, as it is on the printer right now. */
+export async function gcodeFingerprint(file: string): Promise<{ sha256: string; size: number }> {
+  const url = "/server/files/gcodes/" + file.split("/").map(encodeURIComponent).join("/");
+  const { status: code, body } = await raw("GET", url);
+  if (code !== 200) throw new Error(`could not read ${file} from the U1 (HTTP ${code})`);
+  return { sha256: createHash("sha256").update(body).digest("hex"), size: body.length };
 }
 
 export async function upload(filename: string, data: Uint8Array): Promise<any> {
