@@ -103,6 +103,17 @@ export async function gcodeFingerprint(file: string): Promise<{ sha256: string; 
   return { sha256: createHash("sha256").update(body).digest("hex"), size: body.length };
 }
 
+/** Slicer's estimated print time in minutes, read from the stored G-code comments; null if absent. */
+export async function gcodeEstimateMinutes(file: string): Promise<number | null> {
+  const url = "/server/files/gcodes/" + file.split("/").map(encodeURIComponent).join("/");
+  const { status: code, body } = await raw("GET", url);
+  if (code !== 200) throw new Error(`could not read ${file} from the U1 (HTTP ${code})`);
+  const m = /estimated printing time[^=\n]*=\s*([^\n]+)/i.exec(body.toString("latin1"));
+  if (!m) return null;
+  const t = (u: string) => Number(new RegExp(`(\\d+)\\s*${u}`).exec(m[1])?.[1] ?? 0);
+  return t("d") * 1440 + t("h") * 60 + t("m") + t("s") / 60;
+}
+
 export async function upload(filename: string, data: Uint8Array): Promise<any> {
   return req("POST", "/server/files/upload", { filename, data });
 }

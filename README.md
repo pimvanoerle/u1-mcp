@@ -39,6 +39,15 @@ What this stops:
 
 **Limits:** an agent that runs as your OS user can still read and write your files, including `approver.pub` and the MCP config. It could swap in its own public key, or register a differently configured server. Keep shell access for the agent tight: add deny rules for `u1-approve` and for writes under `~/.u1-mcp`, and treat the MCP config as part of the gate. The hash is checked just before the start call, so a file swap in that last few milliseconds is not covered. This is a guard against a manipulated agent, not against someone with full control of your account.
 
+## Optional: verbal approval (weaker, opt-in)
+
+Set `U1_APPROVAL=verbal` in the MCP server's environment to add two tools. This trusts the chat channel instead of a passphrase, so only enable it for sessions where that channel is your own authenticated account (not voice terminals).
+
+1. `u1_request_verbal` checks the printer is idle, refuses prints longer than `U1_VERBAL_MAX_MINUTES` (default 60, read from the slicer's estimate in the G-code; unknown means refused), captures a fresh bed camera frame (refused if older than 30 s) and returns it with a token. The agent looks at the frame and shows you.
+2. After you say go, `u1_start_verbal` takes the token plus your quoted words. The token is single use, in memory only, valid 5 minutes, and bound to the file's SHA-256 and size.
+
+Every start is appended to `~/.u1-mcp/verbal-audit/audit.jsonl` (override with `U1_VERBAL_AUDIT_DIR`) next to the frame that was shown. The signed gate above stays available and is the right tool for long or unattended prints. This path stops accidents, not someone who controls the chat channel.
+
 ## Setup
 
 ```bash

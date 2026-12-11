@@ -6,6 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import * as m from "./moonraker.js";
 import { createRequest, consume } from "./approvals.js";
+import { verbalEnabled, issue as issueVerbal, consumeVerbal } from "./verbal.js";
 
 const server = new McpServer({ name: "u1-mcp", version: "0.1.0" });
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -94,5 +95,52 @@ server.tool(
     return json(await m.post(`/printer/print/start?filename=${encodeURIComponent(filename)}`));
   },
 );
+
+if (verbalEnabled()) {
+  server.tool(
+    "u1_request_verbal",
+    "Verbal-approval path, step 1. Captures a fresh bed camera frame for a G-code file already on the U1 and returns it with a token. LOOK at the frame, tell the human whether the bed is clear, and show them the picture. Only after they clearly say go, call u1_start_verbal. Refused for prints over the length limit; use u1_request_start for those.",
+    { filename: z.string() },
+    async ({ filename }) => {
+      const s = await m.status();
+      if (!["standby", "complete", "cancelled", "error"].includes(s.print_stats.state))
+        throw new Error(`printer is ${s.print_stats.state}, not idle`);
+      const files = await m.listGcodes();
+      if (!files.some((f: any) => f.path === filename)) throw new Error(`${filename} is not on the U1`);
+      const fp = await m.gcodeFingerprint(filename);
+      const est = await m.gcodeEstimateMinutes(filename);
+      const { bytes, ageSeconds } = await m.cameraSnapshot();
+      const { token } = issueVerbal(filename, fp.sha256, fp.size, est, bytes, ageSeconds);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Token ${token} for ${filename} (~${Math.round(est!)} min, frame ${ageSeconds}s old). Valid 5 min, single use. Check the bed in the frame below, show the human, and wait for their go before u1_start_verbal.`,
+          },
+          { type: "image" as const, data: bytes.toString("base64"), mimeType: "image/jpeg" },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "u1_start_verbal",
+    "Verbal-approval path, step 2. Start the print after the human said go in chat, having seen the bed frame. Quote their exact words.",
+    {
+      filename: z.string(),
+      token: z.string(),
+      approval_quote: z.string().describe("The human's own words approving this print, verbatim"),
+    },
+    async ({ filename, token, approval_quote }) => {
+      const s = await m.status();
+      if (!["standby", "complete", "cancelled", "error"].includes(s.print_stats.state))
+        throw new Error(`printer is ${s.print_stats.state}, not idle`);
+      const fp = await m.gcodeFingerprint(filename);
+      const c = consumeVerbal(token, filename, fp.sha256, fp.size, approval_quote);
+      if (!c.ok) throw new Error(c.reason);
+      return json(await m.post(`/printer/print/start?filename=${encodeURIComponent(filename)}`));
+    },
+  );
+}
 
 await server.connect(new StdioServerTransport());
